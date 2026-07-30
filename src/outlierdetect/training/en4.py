@@ -29,6 +29,7 @@ def iter_en4_synthetic_examples(
     raw_fallback: bool = False,
     seed: int | None = None,
     upper_ocean_bias: float = 1.7,
+    subsampling_alpha: float = 0.75,
     use_raw_values: bool = False,
     reference_source: bool | str | Path | None = None,
 ) -> Iterator[SyntheticExample]:
@@ -64,6 +65,7 @@ def iter_en4_synthetic_examples(
         min_levels=min_levels,
         seed=seed,
         upper_ocean_bias=upper_ocean_bias,
+        subsampling_alpha=subsampling_alpha,
         reference_source=reference_source,
     )
 

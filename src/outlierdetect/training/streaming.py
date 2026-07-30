@@ -21,11 +21,12 @@ except Exception:  # pragma: no cover - torch is optional
     IterableDataset = object  # type: ignore[assignment,misc]
     get_worker_info = None  # type: ignore[assignment]
 
-from outlierdetect.argo import ArgoProfile, iter_argo_files, read_argo_file, sample_pressure_indices
+from outlierdetect.argo import ArgoProfile, iter_argo_files, read_argo_file
 from outlierdetect.en4 import iter_en4_files, read_en4_file
 from outlierdetect.runtime_config import resolve_profile_input
 
 from .dataset import ProfileExample, profile_example_to_sample
+from .subsampling import select_training_pressure_levels
 from .synthetic import degrade_highres_profile
 
 
@@ -58,6 +59,7 @@ def make_training_example_factory(
     sigma_heave_source: bool | str | Path | None,
     source_name: str | None = None,
     source_files: Sequence[str | Path] | None = None,
+    subsampling_alpha: float = 0.75,
 ) -> Callable[[], Iterator[ProfileExample]]:
     """Return a fresh iterator factory for streaming profile examples."""
 
@@ -76,6 +78,7 @@ def make_training_example_factory(
         "grid_size": grid_size,
         "seed": seed,
         "upper_ocean_bias": upper_ocean_bias,
+        "subsampling_alpha": subsampling_alpha,
         "use_raw_values": use_raw_values,
         "reference_source": reference_source,
         "use_residual_t": use_residual_t,
@@ -188,6 +191,7 @@ def _iter_streaming_examples(
     sigma_heave_source: bool | str | Path | None,
     source_name: str,
     source_files: Sequence[str | Path] | None = None,
+    subsampling_alpha: float = 0.75,
 ) -> Iterator[ProfileExample]:
     if data_source not in {"argo", "en4"}:
         raise ValueError(f"Unsupported data_source: {data_source!r}")
@@ -213,6 +217,7 @@ def _iter_streaming_examples(
             grid_size=grid_size,
             seed=seed,
             upper_ocean_bias=upper_ocean_bias,
+            subsampling_alpha=subsampling_alpha,
             reference_source=reference_source,
             source_name=source_name,
         )
@@ -379,6 +384,7 @@ def _iter_streaming_synthetic_examples(
     upper_ocean_bias: float,
     reference_source: bool | str | Path | None,
     source_name: str,
+    subsampling_alpha: float = 0.75,
 ) -> Iterator[ProfileExample]:
     rng = np.random.default_rng(seed)
     max_profiles = None if profile_limit is None else max(int(profile_limit), 0)
@@ -399,20 +405,21 @@ def _iter_streaming_synthetic_examples(
         for _ in range(max(int(n_examples_per_profile), 1)):
             child_seed = int(rng.integers(0, 2**32 - 1))
             child_rng = np.random.default_rng(child_seed)
-            indices = sample_pressure_indices(
+            selection = select_training_pressure_levels(
                 profile.pressure,
-                n_levels=n_levels,
+                profile.temperature,
+                profile.salinity,
                 rng=child_rng,
+                subsampling_alpha=subsampling_alpha,
                 upper_ocean_bias=upper_ocean_bias,
             )
-            pressure_levels = profile.pressure[indices]
             try:
                 synth = degrade_highres_profile(
                     profile.pressure,
                     profile.temperature,
                     profile.salinity,
                     rng=child_rng,
-                    pressure_levels=pressure_levels,
+                    pressure_levels=selection.pressure_levels,
                     grid_size=grid_size,
                     latitude=profile.latitude,
                     longitude=profile.longitude,

@@ -30,6 +30,7 @@ from .streaming import (
     preview_stream_examples,
     split_source_files,
 )
+from .subsampling import PressureSelection, select_training_pressure_levels
 from .synthetic import SyntheticExample, degrade_highres_profile
 from .train import (
     LossWeights,
@@ -57,10 +58,12 @@ __all__ = [
     "collate",
     "collate_profiles",
     "StreamingProfileDataset",
+    "PressureSelection",
     "list_source_files",
     "make_training_example_factory",
     "preview_stream_examples",
     "split_source_files",
+    "select_training_pressure_levels",
     "degrade_highres_profile",
     "build_argo_dataset",
     "build_argo_examples",

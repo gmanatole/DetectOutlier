@@ -331,8 +331,11 @@ def test_train_parser_exposes_training_mode():
     parser = _build_train_parser(load_app_config(None))
     args = parser.parse_args(["--train-root", "data"])
     assert args.training_mode == "preload"
+    assert np.isclose(args.subsampling_alpha, 0.75)
     args = parser.parse_args(["--train-root", "data", "--training-mode", "stream"])
     assert args.training_mode == "stream"
+    args = parser.parse_args(["--train-root", "data", "--subsampling-alpha", "0.5"])
+    assert np.isclose(args.subsampling_alpha, 0.5)
 
 
 def test_train_parser_exposes_num_workers():
@@ -378,6 +381,70 @@ def test_streaming_factory_is_picklable(tmp_path):
     payload = pickle.dumps(factory)
     restored = pickle.loads(payload)
     assert callable(restored)
+
+
+def test_synthetic_pressure_selection_modes_are_distinct():
+    from outlierdetect.training.subsampling import select_training_pressure_levels
+
+    class FixedRNG:
+        def __init__(self, *, mode_value: float, cutoff: float, level_count: int | None = None):
+            self.mode_value = mode_value
+            self.cutoff = cutoff
+            self.level_count = level_count
+
+        def random(self):
+            return self.mode_value
+
+        def uniform(self, low, high):
+            return self.cutoff
+
+        def integers(self, low, high=None, size=None, dtype=np.int64, endpoint=False):
+            if self.level_count is None:
+                raise AssertionError("integers should not be called in broken-stick mode")
+            return int(self.level_count)
+
+        def choice(self, a, size=None, replace=True, p=None, axis=0, shuffle=True):
+            values = np.asarray(a)
+            if size is None:
+                return values[0]
+            return values[:size]
+
+    pressure = np.arange(0.0, 2001.0, 10.0, dtype=float)
+    temperature = (
+        12.0
+        - 0.0015 * pressure
+        + 0.7 * np.exp(-((pressure - 220.0) / 120.0) ** 2)
+        - 0.4 * np.exp(-((pressure - 1200.0) / 250.0) ** 2)
+    )
+    salinity = 34.5 + 0.0004 * pressure
+
+    broken_stick = select_training_pressure_levels(
+        pressure,
+        temperature,
+        salinity,
+        rng=FixedRNG(mode_value=0.0, cutoff=180.0),
+        subsampling_alpha=1.0,
+    )
+    assert broken_stick.mode == "broken-stick"
+    assert np.isclose(broken_stick.cutoff_pressure, 180.0)
+    assert broken_stick.pressure_levels.size == 16
+    assert np.all(np.diff(broken_stick.pressure_levels) > 0)
+    assert np.isclose(broken_stick.pressure_levels[0], 0.0)
+    assert np.isclose(broken_stick.pressure_levels[-1], 180.0)
+
+    upper_ocean = select_training_pressure_levels(
+        pressure,
+        temperature,
+        salinity,
+        rng=FixedRNG(mode_value=1.0, cutoff=120.0, level_count=12),
+        subsampling_alpha=0.0,
+    )
+    assert upper_ocean.mode == "upper-ocean"
+    assert np.isclose(upper_ocean.cutoff_pressure, 120.0)
+    assert upper_ocean.pressure_levels.size == 12
+    assert np.all(np.diff(upper_ocean.pressure_levels) > 0)
+    assert np.isclose(upper_ocean.pressure_levels[0], 0.0)
+    assert np.isclose(upper_ocean.pressure_levels[-1], 120.0)
 
 
 def test_streaming_dataset_and_norm_accumulator():
@@ -1121,15 +1188,25 @@ def test_argo_subsampling_stays_profile_specific():
         np.linspace(33.8, 35.0, 9),
     )
 
-    synth = build_argo_synthetic_examples([profile_a, profile_b], n_examples_per_profile=1, n_levels=5, seed=2)
+    synth = build_argo_synthetic_examples(
+        [profile_a, profile_b],
+        n_examples_per_profile=1,
+        n_levels=5,
+        seed=2,
+        subsampling_alpha=0.0,
+    )
     pressures = [item.example.profile.pressure for item in synth]
 
     assert len(pressures) == 2
-    assert pressures[0].shape == (5,)
-    assert pressures[1].shape == (5,)
+    assert pressures[0].shape[0] >= 2
+    assert pressures[1].shape[0] >= 2
     assert not np.array_equal(pressures[0], pressures[1])
-    assert np.all(np.isin(pressures[0], profile_a.pressure))
-    assert np.all(np.isin(pressures[1], profile_b.pressure))
+    assert np.all(np.diff(pressures[0]) > 0)
+    assert np.all(np.diff(pressures[1]) > 0)
+    assert np.isclose(pressures[0][0], profile_a.pressure[0])
+    assert np.isclose(pressures[1][0], profile_b.pressure[0])
+    assert pressures[0][-1] <= profile_a.pressure[-1]
+    assert pressures[1][-1] <= profile_b.pressure[-1]
 
 
 def test_argo_profile_limit_samples_after_filtering_and_randomly(monkeypatch):

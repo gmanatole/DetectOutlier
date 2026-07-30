@@ -88,6 +88,7 @@ class TrainConfig:
     min_levels: int = 5
     grid_size: int = 80
     upper_ocean_bias: float = 1.7
+    subsampling_alpha: float = 0.75
     epochs: int = 5
     batch_size: int = 64
     learning_rate: float = 1e-3
@@ -234,6 +235,7 @@ def example_app_config() -> AppConfig:
     config.train.min_levels = 5
     config.train.grid_size = 80
     config.train.upper_ocean_bias = 1.7
+    config.train.subsampling_alpha = 0.75
     config.train.epochs = 20
     config.train.batch_size = 8
     config.train.learning_rate = 1e-3
@@ -327,6 +329,7 @@ def train_parser_defaults(config: AppConfig) -> dict[str, Any]:
         "min_levels": config.train.min_levels,
         "grid_size": config.train.grid_size,
         "upper_ocean_bias": config.train.upper_ocean_bias,
+        "subsampling_alpha": config.train.subsampling_alpha,
         "epochs": config.train.epochs,
         "batch_size": config.train.batch_size,
         "learning_rate": config.train.learning_rate,
@@ -613,6 +616,7 @@ def _apply_runtime_overrides(
         _set_if_not_none(train, "min_levels", runtime.get("min_levels"))
         _set_if_not_none(train, "grid_size", runtime.get("grid_size"))
         _set_if_not_none(train, "upper_ocean_bias", runtime.get("upper_ocean_bias"))
+        _set_if_not_none(train, "subsampling_alpha", runtime.get("subsampling_alpha"))
         _set_if_not_none(train, "epochs", runtime.get("epochs"))
         _set_if_not_none(train, "batch_size", runtime.get("batch_size"))
         _set_if_not_none(train, "learning_rate", runtime.get("learning_rate"))

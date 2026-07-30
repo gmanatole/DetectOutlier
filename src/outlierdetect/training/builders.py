@@ -7,7 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from outlierdetect.argo import ArgoProfile, sample_pressure_indices
+from outlierdetect.argo import ArgoProfile
+from outlierdetect.training.subsampling import select_training_pressure_levels
 from outlierdetect.training.synthetic import SyntheticExample, degrade_highres_profile
 
 
@@ -23,6 +24,7 @@ def iter_synthetic_examples_from_profiles(
     min_levels: int = 5,
     seed: int | None = None,
     upper_ocean_bias: float = 1.7,
+    subsampling_alpha: float = 0.75,
     reference_source: bool | str | Path | None = None,
 ) -> Iterator[SyntheticExample]:
     """Convert clean profiles into synthetic training examples.
@@ -62,20 +64,21 @@ def iter_synthetic_examples_from_profiles(
         for _ in range(max(int(n_examples_per_profile), 1)):
             child_seed = int(rng.integers(0, 2**32 - 1))
             child_rng = np.random.default_rng(child_seed)
-            indices = sample_pressure_indices(
+            selection = select_training_pressure_levels(
                 profile.pressure,
-                n_levels=n_levels,
+                profile.temperature,
+                profile.salinity,
                 rng=child_rng,
+                subsampling_alpha=subsampling_alpha,
                 upper_ocean_bias=upper_ocean_bias,
             )
-            pressure_levels = profile.pressure[indices]
             try:
                 synth = degrade_highres_profile(
                     profile.pressure,
                     profile.temperature,
                     profile.salinity,
                     rng=child_rng,
-                    pressure_levels=pressure_levels,
+                    pressure_levels=selection.pressure_levels,
                     grid_size=grid_size,
                     latitude=profile.latitude,
                     longitude=profile.longitude,

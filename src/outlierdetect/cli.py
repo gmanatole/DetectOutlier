@@ -616,6 +616,7 @@ def _build_train_parser(config: AppConfig | None = None) -> argparse.ArgumentPar
     parser.add_argument("--min-levels", type=int, default=defaults["min_levels"])
     parser.add_argument("--grid-size", type=int, default=defaults["grid_size"])
     parser.add_argument("--upper-ocean-bias", type=float, default=defaults["upper_ocean_bias"])
+    parser.add_argument("--subsampling-alpha", type=float, default=defaults["subsampling_alpha"])
     parser.add_argument("--epochs", type=int, default=defaults["epochs"])
     parser.add_argument("--batch-size", type=int, default=defaults["batch_size"])
     parser.add_argument("--learning-rate", type=float, default=defaults["learning_rate"])
@@ -751,6 +752,7 @@ def train_main(argv: list[str] | None = None) -> None:
             good_qc_only=args.good_qc_only,
             seed=args.seed,
             upper_ocean_bias=args.upper_ocean_bias,
+            subsampling_alpha=args.subsampling_alpha,
             use_raw_values=False,
             reference_source=reference_source,
             **profile_source_kwargs,
@@ -809,6 +811,7 @@ def train_main(argv: list[str] | None = None) -> None:
             grid_size=args.grid_size,
             seed=args.seed,
             upper_ocean_bias=args.upper_ocean_bias,
+            subsampling_alpha=args.subsampling_alpha,
             use_raw_values=False,
             reference_source=reference_source,
             use_residual_t=args.use_residual_t,
