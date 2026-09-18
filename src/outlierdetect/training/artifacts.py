@@ -80,7 +80,7 @@ class TrainingRunWriter:
         n_val_examples: int | None = None,
         eval_label: str = "val",
     ) -> dict[str, Any]:
-        """Write progress JSON and 10 sampled reconstruction plots for one epoch."""
+        """Write progress JSON and sampled reconstruction plots for one epoch."""
         if torch is None:  # pragma: no cover - guarded by training dependency
             raise ImportError("Writing training plots requires PyTorch.")
 
@@ -454,8 +454,20 @@ class TrainingRunWriter:
             if input_density is not None:
                 input_mask &= np.isfinite(input_density)
 
+            has_truth = truth_temperature is not None and truth_salinity is not None
+            input_label = "synthetic" if has_truth else "input"
+            truth_label = "original" if has_truth else "truth"
+
             if input_density is None or not np.any(input_mask):
-                ax.plot(salinity, temperature, color="#1f77b4", marker="o", ms=3.5, lw=1.4, label="input")
+                ax.plot(
+                    salinity,
+                    temperature,
+                    color="#1f77b4",
+                    marker="o",
+                    ms=3.5,
+                    lw=1.4,
+                    label=input_label,
+                )
             else:
                 ax.plot(
                     salinity[input_mask],
@@ -474,12 +486,12 @@ class TrainingRunWriter:
                     vmax=1.0,
                     s=20,
                     edgecolors="none",
-                    label="input",
+                    label=input_label,
                     zorder=2,
                 )
                 colorbar = fig.colorbar(input_points, ax=ax, pad=0.02)
                 colorbar.set_label("point_outlier_probability")
-            if truth_temperature is not None and truth_salinity is not None:
+            if has_truth:
                 ax.plot(
                     truth_salinity,
                     truth_temperature,
@@ -487,7 +499,7 @@ class TrainingRunWriter:
                     lw=1.2,
                     ls="--",
                     alpha=0.75,
-                    label="truth",
+                    label=truth_label,
                 )
             ax.plot(
                 recon_salinity,

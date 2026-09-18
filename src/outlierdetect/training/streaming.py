@@ -125,10 +125,29 @@ def preview_stream_examples(
     example_factory: Callable[[], Iterator[ProfileExample]],
     *,
     limit: int,
+    seed: int | None = None,
+    sample_multiplier: int = 4,
 ) -> list[ProfileExample]:
-    """Materialize a small preview slice for model shape and plotting."""
+    """Materialize a small random preview slice for model shape and plotting.
 
-    return list(islice(example_factory(), max(int(limit), 0)))
+    The factory is only advanced far enough to build a modest candidate pool,
+    then a random subset of that pool is returned. This keeps previewing cheap
+    while avoiding the same front-loaded examples every time.
+    """
+
+    limit = max(int(limit), 0)
+    if limit == 0:
+        return []
+
+    sample_multiplier = max(int(sample_multiplier), 1)
+    sample_size = max(limit * sample_multiplier, limit)
+    pool = list(islice(example_factory(), sample_size))
+    if len(pool) <= limit:
+        return pool
+
+    rng = np.random.default_rng(seed)
+    selected = np.sort(rng.choice(len(pool), size=limit, replace=False))
+    return [pool[int(index)] for index in selected]
 
 
 def list_source_files(root: str | Path, pattern: str = "**/*.nc") -> list[Path]:

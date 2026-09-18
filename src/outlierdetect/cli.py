@@ -828,7 +828,8 @@ def train_main(argv: list[str] | None = None) -> None:
         )
 
     training_mode = str(args.training_mode).strip().lower()
-    preview_limit = max(int(args.epoch_plot_count), 1)
+    plot_count = max(int(args.epoch_plot_count), 0)
+    preview_limit = max(plot_count * 5, plot_count + 10, 1)
     norm: object | None = None
     total_examples: int | None = None
 
@@ -850,7 +851,7 @@ def train_main(argv: list[str] | None = None) -> None:
             eval_label = "test"
 
         train_factory = _make_stream_factory(args.train_root, augment=True, source_files=train_source_files)
-        train_preview = preview_stream_examples(train_factory, limit=preview_limit)
+        train_preview = preview_stream_examples(train_factory, limit=preview_limit, seed=args.seed)
         if not train_preview:
             raise RuntimeError(f"No {args.data_source.upper()} profiles were converted into training examples.")
 
@@ -858,7 +859,7 @@ def train_main(argv: list[str] | None = None) -> None:
         eval_preview: list[ProfileExample] = []
         if eval_source_files:
             eval_factory = _make_stream_factory(eval_root, augment=eval_augment, source_files=eval_source_files)
-            eval_preview = preview_stream_examples(eval_factory, limit=preview_limit)
+            eval_preview = preview_stream_examples(eval_factory, limit=preview_limit, seed=args.seed)
             if not eval_preview and args.test_root is not None:
                 raise RuntimeError(
                     f"No {args.data_source.upper()} profiles were converted into held-out evaluation examples."
@@ -892,7 +893,7 @@ def train_main(argv: list[str] | None = None) -> None:
             args.run_root,
             monitor_examples,
             norm=None,
-            plot_count=max(int(args.epoch_plot_count), 0),
+            plot_count=plot_count,
             seed=args.seed,
         )
         print(f"Training mode: {training_mode} (lazy file loading)")
