@@ -383,6 +383,28 @@ def test_streaming_factory_is_picklable(tmp_path):
     assert callable(restored)
 
 
+def test_preview_stream_examples_samples_random_subset(monkeypatch):
+    from outlierdetect.training.streaming import preview_stream_examples
+
+    items = [f"ex{i}" for i in range(10)]
+
+    def factory():
+        return iter(items)
+
+    class FakeRNG:
+        def choice(self, a, size=None, replace=True, p=None, axis=0, shuffle=True):
+            assert a == 8
+            assert size == 4
+            assert replace is False
+            return np.array([7, 5, 3, 1], dtype=np.int64)
+
+    monkeypatch.setattr(np.random, "default_rng", lambda seed=None: FakeRNG())
+
+    preview = preview_stream_examples(factory, limit=4, seed=123, sample_multiplier=2)
+    assert preview == ["ex1", "ex3", "ex5", "ex7"]
+    assert preview != items[:4]
+
+
 def test_synthetic_pressure_selection_modes_are_distinct():
     from outlierdetect.training.subsampling import select_training_pressure_levels
 
@@ -445,6 +467,33 @@ def test_synthetic_pressure_selection_modes_are_distinct():
     assert np.all(np.diff(upper_ocean.pressure_levels) > 0)
     assert np.isclose(upper_ocean.pressure_levels[0], 0.0)
     assert np.isclose(upper_ocean.pressure_levels[-1], 120.0)
+
+
+def test_synthetic_pressure_selection_falls_back_when_broken_stick_is_invalid():
+    from outlierdetect.training.subsampling import select_training_pressure_levels
+
+    class FixedRNG:
+        def random(self):
+            return 0.0
+
+        def uniform(self, low, high):
+            return high
+
+    pressure = np.array([0.0, 100.0], dtype=float)
+    temperature = np.array([12.0, 10.0], dtype=float)
+    salinity = np.array([34.5, 34.7], dtype=float)
+
+    selection = select_training_pressure_levels(
+        pressure,
+        temperature,
+        salinity,
+        rng=FixedRNG(),
+        subsampling_alpha=1.0,
+    )
+
+    assert selection.mode == "upper-ocean"
+    assert np.isclose(selection.cutoff_pressure, 100.0)
+    assert np.allclose(selection.pressure_levels, pressure)
 
 
 def test_streaming_dataset_and_norm_accumulator():
@@ -597,6 +646,51 @@ def test_reconstruction_plot_triggers_gc(tmp_path, monkeypatch):
 
     assert calls["gc"] == 1
     assert calls["trim"] == 1
+
+
+def test_reconstruction_plot_labels_synthetic_and_original(tmp_path, monkeypatch):
+    pytest.importorskip("matplotlib")
+
+    import matplotlib
+
+    matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as plt
+
+    writer = TrainingRunWriter(run_root=tmp_path / "runs", examples=[])
+
+    captured: dict[str, object] = {}
+    real_subplots = plt.subplots
+
+    def capture_subplots(*args, **kwargs):
+        fig, ax = real_subplots(*args, **kwargs)
+        captured["fig"] = fig
+        captured["ax"] = ax
+        return fig, ax
+
+    monkeypatch.setattr(plt, "subplots", capture_subplots)
+    monkeypatch.setattr(plt, "close", lambda *args, **kwargs: None)
+
+    writer._save_reconstruction_plot(
+        tmp_path / "plot.png",
+        profile_id="demo",
+        pressure=np.array([0.0, 10.0, 20.0]),
+        temperature=np.array([5.0, 4.0, 3.0]),
+        salinity=np.array([34.0, 34.2, 34.4]),
+        point_outlier_probability=None,
+        recon_temperature=np.array([5.1, 4.1, 3.1]),
+        recon_salinity=np.array([34.05, 34.15, 34.25]),
+        truth_temperature=np.array([5.2, 4.2, 3.2]),
+        truth_salinity=np.array([34.02, 34.12, 34.22]),
+        epoch=1,
+        rank=1,
+    )
+
+    ax = captured["ax"]
+    legend = ax.get_legend()
+    labels = [text.get_text() for text in legend.get_texts()]
+    assert "synthetic" in labels
+    assert "original" in labels
+    assert "reconstruction" in labels
 
 
 def test_record_epoch_uses_model_density_probabilities(tmp_path, monkeypatch):
