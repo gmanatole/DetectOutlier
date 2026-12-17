@@ -629,6 +629,12 @@ def _build_train_parser(config: AppConfig | None = None) -> argparse.ArgumentPar
         help="Directory under which per-run progress JSON and plots are written",
     )
     parser.add_argument(
+        "--training-plot-count",
+        type=int,
+        default=0,
+        help="Save this many randomly selected training input comparisons once per run.",
+    )
+    parser.add_argument(
         "--epoch-plot-count",
         type=int,
         default=defaults["epoch_plot_count"],
@@ -744,6 +750,7 @@ def train_main(argv: list[str] | None = None) -> None:
 
         synthetic = builder(
             root,
+            keep_inputs=role == "training" and args.training_plot_count > 0,
             n_examples_per_profile=args.n_examples_per_profile,
             n_levels=args.n_levels,
             grid_size=args.grid_size,
@@ -865,7 +872,7 @@ def train_main(argv: list[str] | None = None) -> None:
                     f"No {args.data_source.upper()} profiles were converted into held-out evaluation examples."
                 )
 
-        train_dataset = StreamingProfileDataset(train_factory, norm=None)
+        train_dataset = StreamingProfileDataset(train_factory, norm=None, capture_inputs=args.training_plot_count > 0)
         val_dataset = StreamingProfileDataset(eval_factory, norm=None) if eval_factory is not None else None
         loader_kwargs = {
             "batch_size": args.batch_size,
@@ -892,6 +899,7 @@ def train_main(argv: list[str] | None = None) -> None:
         writer = TrainingRunWriter(
             args.run_root,
             monitor_examples,
+            training_plot_count=args.training_plot_count,
             norm=None,
             plot_count=plot_count,
             seed=args.seed,
@@ -899,6 +907,8 @@ def train_main(argv: list[str] | None = None) -> None:
         print(f"Training mode: {training_mode} (lazy file loading)")
         print(f"Writing training artifacts to {writer.run_dir}")
         _save_run_config(writer.run_dir, run_config)
+        if val_loader is None:
+            writer.write_test_profiles(set())
 
         sample = ProfileDataset([train_preview[0]], norm=None)[0]
         model = Net(NetConfig(input_dim=sample["features"].shape[1], grid_size=args.grid_size))
@@ -1006,6 +1016,8 @@ def train_main(argv: list[str] | None = None) -> None:
             progress=True,
             normalization_accumulator=normalization_accumulator,
             normalization_callback=writer.set_normalization,
+            eval_profile_callback=writer.write_test_profiles,
+            training_input_callback=writer.sample_training_inputs if args.training_plot_count > 0 else None,
             epoch_callback=_epoch_callback,
         )
 
@@ -1124,6 +1136,15 @@ def train_main(argv: list[str] | None = None) -> None:
     print(f"Training mode: {training_mode} (preload into RAM)")
     print(f"Writing training artifacts to {writer.run_dir}")
     _save_run_config(writer.run_dir, run_config)
+    writer.write_test_profiles({ex.source_row for ex in eval_examples})
+    if args.training_plot_count > 0:
+        indices = np.random.default_rng(args.seed).choice(
+            len(train_examples), size=min(args.training_plot_count, len(train_examples)), replace=False
+        )
+        writer.write_training_inputs([train_examples[i] for i in indices])
+        for example in train_examples + eval_examples:
+            example.labels.extra.pop("original", None)
+            example.labels.extra.pop("subsampled", None)
 
     sample = train_dataset[0]
     model = Net(NetConfig(input_dim=sample["features"].shape[1], grid_size=args.grid_size))

@@ -165,6 +165,7 @@ if torch is not None:
         progress: bool = True,
         desc: str | None = None,
         normalization_accumulator: NormalizationAccumulator | None = None,
+        training_input_callback: Callable[[list], None] | None = None,
     ) -> dict[str, float]:
         """Train one epoch and return averaged losses."""
         model.train()
@@ -190,6 +191,8 @@ if torch is not None:
             if grad_clip is not None:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
             optimizer.step()
+            if training_input_callback is not None:
+                training_input_callback(batch["training_inputs"])
             for key, value in logs.items():
                 totals[key] = totals.get(key, 0.0) + float(value)
             n_batches += 1
@@ -204,12 +207,14 @@ if torch is not None:
         weights: LossWeights | None = None,
         progress: bool = True,
         desc: str | None = None,
+        profile_callback: Callable[[set[tuple]], None] | None = None,
     ) -> dict[str, float]:
         """Evaluate one epoch and return averaged losses."""
         model.eval()
         model.to(device)
         totals: dict[str, float] = {}
         n_batches = 0
+        profiles: set[tuple] = set()
         with torch.no_grad():
             iterator = _with_progress(loader, enabled=progress, desc=desc)
             for batch in iterator:
@@ -220,9 +225,13 @@ if torch is not None:
                     pressure_grid = pressure_grid.to(device)
                 outputs = model(features, mask=mask, recon_pressure=pressure_grid)
                 _, logs = compute_loss(outputs, batch, weights=weights)
+                if profile_callback is not None:
+                    profiles.update(batch["source_rows"])
                 for key, value in logs.items():
                     totals[key] = totals.get(key, 0.0) + float(value)
                 n_batches += 1
+        if profile_callback is not None:
+            profile_callback(profiles)
         return {key: value / max(n_batches, 1) for key, value in totals.items()}
 
 
@@ -232,6 +241,8 @@ if torch is not None:
         val_loader: Any | None = None,
         *,
         eval_label: str = "val",
+        eval_profile_callback: Callable[[set[tuple]], None] | None = None,
+        training_input_callback: Callable[[list], None] | None = None,
         device: str | torch.device = "cpu",
         weights: LossWeights | None = None,
         grad_clip: float | None = 1.0,
@@ -261,6 +272,7 @@ if torch is not None:
                 progress=progress,
                 desc=f"train epoch {epoch}/{int(epochs)}",
                 normalization_accumulator=normalization_accumulator if epoch == 1 else None,
+                training_input_callback=training_input_callback if epoch == 1 else None,
             )
             if normalization_accumulator is not None and epoch == 1:
                 norm = normalization_accumulator.to_stats()
@@ -278,6 +290,7 @@ if torch is not None:
                     weights=weights,
                     progress=progress,
                     desc=f"{eval_label} epoch {epoch}/{int(epochs)}",
+                    profile_callback=eval_profile_callback if epoch == 1 else None,
                 )
                 label = str(eval_label).strip() or "val"
                 val_logs = {f"{label}_{key}": value for key, value in val_logs.items()}

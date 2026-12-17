@@ -38,6 +38,11 @@ class ProfileExample:
     profile: ProfileInput
     labels: ProfileLabels = field(default_factory=ProfileLabels)
 
+    @property
+    def source_row(self) -> tuple[str, int | None, str | None]:
+        path, index = self.profile.attrs.get("source_location") or ("", None)
+        return path, index, self.profile.profile_id
+
 
 def profile_example_to_sample(
     ex: ProfileExample,
@@ -70,6 +75,7 @@ def profile_example_to_sample(
         "recon_truth_physical": recon_truth_physical,
         "pressure_grid": labels.pressure_grid,
         "profile_id": ex.profile.profile_id,
+        "source_row": ex.source_row,
         "norm_stats": None if normalization is None else normalization.as_dict(),
     }
     return sample
@@ -138,6 +144,8 @@ def collate_profiles(batch: list[dict[str, Any]]) -> dict[str, Any]:
         "recon_truth_physical": None if recon_truth_physical is None else torch.from_numpy(recon_truth_physical),
         "pressure_grid": None if pressure_grid is None else torch.from_numpy(pressure_grid),
         "profile_id": [item["profile_id"] for item in batch],
+        "source_rows": [item.get("source_row", ("", None, item["profile_id"])) for item in batch],
+        "training_inputs": [item["training_input"] for item in batch if "training_input" in item],
         "feature_names": batch[0]["feature_names"],
     }
 

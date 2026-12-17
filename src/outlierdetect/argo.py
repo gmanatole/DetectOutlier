@@ -38,6 +38,7 @@ class ArgoProfile:
     juld: float | None = None   # Julian days since 1950-01-01
     latitude: float | None = None
     longitude: float | None = None
+    source_location: tuple[str, int] | None = None  # File and original zero-based profile index
 
     def __post_init__(self) -> None:
         self.n_levels = int(self.pressure.size)
@@ -78,6 +79,7 @@ class ArgoProfile:
             day_of_year = float(np.mod(self.juld, 365.2425))
 
         profile_attrs: dict[str, Any] = {
+            "source_location": self.source_location,
             "float_wmo": self.float_wmo,
             "cycle_number": self.cycle_number,
             "juld": self.juld,
@@ -146,7 +148,7 @@ def read_argo_file(
     try:
         profiles = _parse_profiles(
             ds,
-            path.stem,
+            path,
             good_qc_only and not use_raw_values,
             good_qc_flags,
             min_levels,
@@ -164,7 +166,7 @@ def read_argo_file(
 
 def _parse_profiles(
     ds,
-    stem: str,
+    path: Path,
     good_qc_only: bool,
     good_qc_flags: frozenset[int],
     min_levels: int,
@@ -273,7 +275,7 @@ def _parse_profiles(
             except Exception:
                 pass
     if not float_wmo:
-        float_wmo = stem
+        float_wmo = path.stem
 
     # build
     profiles: list[ArgoProfile] = []
@@ -307,6 +309,7 @@ def _parse_profiles(
 
         prof = ArgoProfile(
             profile_id=pid,
+            source_location=(str(path), k),
             pressure=p,
             temperature=t,
             salinity=s,

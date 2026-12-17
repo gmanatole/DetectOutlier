@@ -50,6 +50,7 @@ def iter_argo_synthetic_examples(
     subsampling_alpha: float = 0.75,
     use_raw_values: bool = False,
     reference_source: bool | str | Path | None = None,
+    keep_inputs: bool = False,
 ) -> Iterator[SyntheticExample]:
     """Convert Argo profiles into synthetic training examples.
 
@@ -113,6 +114,7 @@ def iter_argo_synthetic_examples(
     return iter_synthetic_examples_from_profiles(
         profiles,
         source_name="argo",
+        keep_inputs=keep_inputs,
         source_profile_id_attr="argo_profile_id",
         n_examples_per_profile=n_examples_per_profile,
         n_levels=n_levels,

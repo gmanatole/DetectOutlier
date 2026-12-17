@@ -32,6 +32,7 @@ def iter_en4_synthetic_examples(
     subsampling_alpha: float = 0.75,
     use_raw_values: bool = False,
     reference_source: bool | str | Path | None = None,
+    keep_inputs: bool = False,
 ) -> Iterator[SyntheticExample]:
     """Convert EN4 profiles into synthetic training examples."""
 
@@ -57,6 +58,7 @@ def iter_en4_synthetic_examples(
     return iter_synthetic_examples_from_profiles(
         profiles,
         source_name="en4",
+        keep_inputs=keep_inputs,
         source_profile_id_attr="en4_profile_id",
         n_examples_per_profile=n_examples_per_profile,
         n_levels=n_levels,

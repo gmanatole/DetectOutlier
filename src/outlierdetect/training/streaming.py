@@ -112,10 +112,18 @@ class StreamingProfileDataset(IterableDataset):
 
     example_factory: Callable[[], Iterator[ProfileExample]]
     norm: Any = None
+    capture_inputs: bool = False
 
     def __iter__(self) -> Iterator[dict[str, Any]]:
-        for example in self.example_factory():
-            yield profile_example_to_sample(example, norm=self.norm)
+        factory = self.example_factory
+        if self.capture_inputs and isinstance(factory, StreamingExampleFactory):
+            factory = StreamingExampleFactory({**factory.kwargs, "keep_inputs": True})
+            self.capture_inputs = False
+        for example in factory():
+            sample = profile_example_to_sample(example, norm=self.norm)
+            if "original" in example.labels.extra:
+                sample["training_input"] = example
+            yield sample
 
     def set_normalization(self, norm: Any) -> None:
         self.norm = norm
@@ -211,6 +219,7 @@ def _iter_streaming_examples(
     source_name: str,
     source_files: Sequence[str | Path] | None = None,
     subsampling_alpha: float = 0.75,
+    keep_inputs: bool = False,
 ) -> Iterator[ProfileExample]:
     if data_source not in {"argo", "en4"}:
         raise ValueError(f"Unsupported data_source: {data_source!r}")
@@ -229,6 +238,7 @@ def _iter_streaming_examples(
     if augment:
         yield from _iter_streaming_synthetic_examples(
             profile_iter,
+            keep_inputs=keep_inputs,
             profile_limit=profile_limit,
             min_levels=min_levels,
             n_examples_per_profile=n_examples_per_profile,
@@ -404,6 +414,7 @@ def _iter_streaming_synthetic_examples(
     reference_source: bool | str | Path | None,
     source_name: str,
     subsampling_alpha: float = 0.75,
+    keep_inputs: bool = False,
 ) -> Iterator[ProfileExample]:
     rng = np.random.default_rng(seed)
     max_profiles = None if profile_limit is None else max(int(profile_limit), 0)
@@ -424,15 +435,15 @@ def _iter_streaming_synthetic_examples(
         for _ in range(max(int(n_examples_per_profile), 1)):
             child_seed = int(rng.integers(0, 2**32 - 1))
             child_rng = np.random.default_rng(child_seed)
-            selection = select_training_pressure_levels(
-                profile.pressure,
-                profile.temperature,
-                profile.salinity,
-                rng=child_rng,
-                subsampling_alpha=subsampling_alpha,
-                upper_ocean_bias=upper_ocean_bias,
-            )
             try:
+                selection = select_training_pressure_levels(
+                    profile.pressure,
+                    profile.temperature,
+                    profile.salinity,
+                    rng=child_rng,
+                    subsampling_alpha=subsampling_alpha,
+                    upper_ocean_bias=upper_ocean_bias,
+                )
                 synth = degrade_highres_profile(
                     profile.pressure,
                     profile.temperature,
@@ -444,6 +455,7 @@ def _iter_streaming_synthetic_examples(
                     longitude=profile.longitude,
                     day_of_year=day_of_year,
                     profile_id=profile.profile_id,
+                    keep_inputs=keep_inputs,
                     reference_source=reference_source,
                 )
             except ValueError:
@@ -452,6 +464,7 @@ def _iter_streaming_synthetic_examples(
                 {
                     "source": source_name,
                     "source_profile_id": profile.profile_id,
+                    "source_location": profile.source_location,
                     "float_wmo": profile.float_wmo,
                     "cycle_number": profile.cycle_number,
                     "juld": profile.juld,

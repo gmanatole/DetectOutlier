@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import csv
 import ctypes
 import gc
 import json
@@ -39,6 +40,10 @@ class TrainingRunWriter:
     plot_count: int = 10
     seed: int = 4
     dpi: int = 160
+    training_plot_count: int = 0
+    _training_inputs: list[ProfileExample] = field(default_factory=list, init=False, repr=False)
+    _inputs_seen: int = field(default=0, init=False)
+    _input_rng: np.random.Generator = field(init=False, repr=False)
     run_id: str = field(init=False)
     run_dir: Path = field(init=False)
     progress_path: Path = field(init=False)
@@ -46,6 +51,7 @@ class TrainingRunWriter:
     _progress: dict[str, Any] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
+        self._input_rng = np.random.default_rng(self.seed)
         self.run_root = Path(self.run_root)
         self.norm = NormalizationStats.from_mapping(self.norm)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
@@ -69,6 +75,60 @@ class TrainingRunWriter:
         }
         self._write_progress()
 
+    def write_test_profiles(self, rows: set[tuple]) -> None:
+        with (self.run_dir / "test_profiles.csv").open("w", newline="", encoding="utf-8") as file:
+            writer = csv.writer(file)
+            writer.writerow(("source_file", "profile_index", "profile_id"))
+            writer.writerows(sorted(rows, key=lambda row: row[:2]))
+
+    def sample_training_inputs(self, batch: Sequence[ProfileExample]) -> None:
+        """Reservoir sample the first epoch without retaining the whole stream."""
+        for example in batch:
+            self._inputs_seen += 1
+            if len(self._training_inputs) < self.training_plot_count:
+                self._training_inputs.append(example)
+            else:
+                index = int(self._input_rng.integers(self._inputs_seen))
+                if index < self.training_plot_count:
+                    self._training_inputs[index] = example
+
+    def write_training_inputs(self, examples: Sequence[ProfileExample]) -> None:
+        import matplotlib.pyplot as plt
+
+        folder = self.plots_dir / "training_examples"
+        folder.mkdir(exist_ok=True)
+        for rank, example in enumerate(examples, 1):
+            profile = example.profile
+            original = example.labels.extra["original"]
+            clean = example.labels.extra["subsampled"]
+            corrupted = (profile.pressure, profile.temperature, profile.salinity)
+            path = folder / self._plot_name(rank, profile.profile_id, rank)
+            fig, axes = plt.subplots(1, 3, figsize=(13.5, 5.5))
+            try:
+                fig.subplots_adjust(left=0.065, right=0.98, bottom=0.14, top=0.78, wspace=0.3)
+                fig.suptitle(f"Training input {rank:02d}   /   {profile.profile_id}", y=0.96,
+                             fontsize=15, weight="bold", color="#203349")
+                fields = ("Pressure (dbar)", "Temperature (°C)", "Salinity (PSU)")
+                for ax, (x, y) in zip(axes, ((1, 0), (2, 0), (2, 1))):
+                    ax.plot(original[x], original[y], color="#838c97", lw=1.3,
+                            label=f"Original high resolution ({len(original[0])} levels)")
+                    ax.plot(clean[x], clean[y], "o", ms=7, mfc="white", mec="#1464ae", mew=1.4,
+                            label=f"Clean subsample ({len(clean[0])} levels)")
+                    ax.plot(corrupted[x], corrupted[y], "x", color="#e5680a", ms=5.5, mew=1.6,
+                            label="Synthetic input")
+                    ax.set(xlabel=fields[x], ylabel=fields[y])
+                    if y == 0:
+                        ax.invert_yaxis()
+                    ax.set_axisbelow(True)
+                    ax.grid(color="#e1e7ee", lw=0.7)
+                    ax.spines[["top", "right"]].set_visible(False)
+                    ax.tick_params(colors="#455565", labelsize=9)
+                fig.legend(*axes[0].get_legend_handles_labels(), loc="upper center",
+                           bbox_to_anchor=(0.5, 0.9), ncol=3, frameon=False)
+                fig.savefig(path, dpi=self.dpi)
+            finally:
+                plt.close(fig)
+
     def record_epoch(
         self,
         *,
@@ -85,6 +145,9 @@ class TrainingRunWriter:
             raise ImportError("Writing training plots requires PyTorch.")
 
         eval_label = str(eval_label).strip() or "val"
+        if epoch == 1 and self._training_inputs:
+            self.write_training_inputs(self._training_inputs)
+            self._training_inputs.clear()
 
         epoch_dir = self.plots_dir / f"epoch_{epoch:03d}"
         epoch_dir.mkdir(parents=True, exist_ok=True)

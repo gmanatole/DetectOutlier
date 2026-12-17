@@ -26,6 +26,7 @@ def iter_synthetic_examples_from_profiles(
     upper_ocean_bias: float = 1.7,
     subsampling_alpha: float = 0.75,
     reference_source: bool | str | Path | None = None,
+    keep_inputs: bool = False,
 ) -> Iterator[SyntheticExample]:
     """Convert clean profiles into synthetic training examples.
 
@@ -84,6 +85,7 @@ def iter_synthetic_examples_from_profiles(
                     longitude=profile.longitude,
                     day_of_year=day_of_year,
                     profile_id=profile.profile_id,
+                    keep_inputs=keep_inputs,
                     reference_source=reference_source,
                 )
             except ValueError:
@@ -92,6 +94,7 @@ def iter_synthetic_examples_from_profiles(
                 {
                     "source": source_name,
                     source_profile_id_attr: profile.profile_id,
+                    "source_location": profile.source_location,
                     "float_wmo": profile.float_wmo,
                     "cycle_number": profile.cycle_number,
                     "juld": profile.juld,

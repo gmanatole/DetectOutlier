@@ -59,6 +59,7 @@ def degrade_highres_profile(
     day_of_year: float | None = None,
     profile_id: str | None = None,
     reference_source: bool | str | Path | None = None,
+    keep_inputs: bool = False,
 ) -> SyntheticExample:
     """Create one sparse synthetic CTD-SRDL training example.
 
@@ -102,6 +103,11 @@ def degrade_highres_profile(
         p_sparse[-1] = p_hr[-1]
     t_truth = np.interp(p_sparse, p_hr, t_hr)
     s_truth = np.interp(p_sparse, p_hr, s_hr)
+    extra = {}
+    if keep_inputs:
+        # Pressure errors below can move the sampled levels in place.
+        extra["original"] = (p_hr, t_hr, s_hr)
+        extra["subsampled"] = (p_sparse.copy(), t_truth, s_truth)
 
     p_norm = pressure_normalized(p_sparse)
     if rng.random() < large_bias_probability:
@@ -254,6 +260,7 @@ def degrade_highres_profile(
         pressure_grid=grid,
         truth_t=truth_t_grid,
         truth_s=truth_s_grid,
+        extra=extra,
     )
     return SyntheticExample(
         example=Example(profile=profile, labels=labels),

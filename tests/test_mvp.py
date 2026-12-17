@@ -648,6 +648,32 @@ def test_reconstruction_plot_triggers_gc(tmp_path, monkeypatch):
     assert calls["trim"] == 1
 
 
+def test_training_input_plot_preserves_clean_pressure(tmp_path, monkeypatch):
+    pytest.importorskip("matplotlib")
+    from matplotlib.figure import Figure
+
+    p = np.arange(101, dtype=float)
+    levels = p[::10]
+    example = degrade_highres_profile(
+        p, 10 - p / 10, 34 + p / 100, pressure_levels=levels,
+        pressure_error_probability=1.0, rng=np.random.default_rng(42),
+        reference_source=False, keep_inputs=True, profile_id="demo",
+    ).example
+    assert not np.array_equal(levels, example.profile.pressure)
+    figures = []
+    monkeypatch.setattr(Figure, "savefig", lambda fig, *args, **kwargs: figures.append(fig))
+    writer = TrainingRunWriter(run_root=tmp_path, examples=[])
+    writer.write_training_inputs([example])
+    temperature, salinity, ts = figures[0].axes
+    assert all(len(ax.lines) == 3 for ax in figures[0].axes)
+    assert temperature.yaxis_inverted() and salinity.yaxis_inverted()
+    np.testing.assert_array_equal(temperature.lines[0].get_ydata(), p)
+    np.testing.assert_array_equal(temperature.lines[1].get_ydata(), levels)
+    np.testing.assert_array_equal(temperature.lines[2].get_ydata(), example.profile.pressure)
+    np.testing.assert_array_equal(ts.lines[1].get_xdata(), 34 + levels / 100)
+    np.testing.assert_array_equal(ts.lines[2].get_ydata(), example.profile.temperature)
+
+
 def test_reconstruction_plot_labels_synthetic_and_original(tmp_path, monkeypatch):
     pytest.importorskip("matplotlib")
 
@@ -1100,6 +1126,7 @@ def test_argo_reader_uses_raw_values_without_qc_masking(monkeypatch):
 
     assert len(profiles) == 1
     profile = profiles[0]
+    assert profile.source_location == ("demo_199001.nc", 0)
     assert np.allclose(profile.temperature, np.array([1.0, 2.0, 3.0]))
     assert np.allclose(profile.salinity, np.array([31.0, 32.0, 33.0]))
 
@@ -1719,6 +1746,7 @@ def test_train_main_uses_test_root_without_augment(tmp_path, monkeypatch):
     )
     raw_test_profile = ArgoProfile(
         profile_id="train_main_raw_test_profile",
+        source_location=("raw.nc", 3),
         pressure=np.array([0.0, 25.0, 75.0], dtype=float),
         temperature=np.array([4.9, 4.4, 3.9], dtype=float),
         salinity=np.array([34.02, 34.08, 34.15], dtype=float),
@@ -1818,6 +1846,9 @@ def test_train_main_uses_test_root_without_augment(tmp_path, monkeypatch):
     assert payload["epochs"][0]["train"]["total"] == 1.0
     assert "test" not in payload["epochs"][0]
     assert payload["selected_profiles"][0]["profile_id"] == "train_main_raw_test_profile"
+    assert (progress_files[0].parent / "test_profiles.csv").read_text().splitlines() == [
+        "source_file,profile_index,profile_id", "raw.nc,3,train_main_raw_test_profile",
+    ]
 
 
 def test_train_main_uses_test_root_with_augment(tmp_path, monkeypatch):

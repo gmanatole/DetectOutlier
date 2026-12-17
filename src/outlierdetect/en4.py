@@ -47,7 +47,7 @@ def read_en4_file(
         effective_good_qc_only = good_qc_only and not use_raw_values
         profiles = _parse_profiles(
             ds,
-            path.stem,
+            path,
             effective_good_qc_only,
             good_qc_flags,
             min_levels,
@@ -58,7 +58,7 @@ def read_en4_file(
         if effective_good_qc_only and not profiles:
             profiles = _parse_profiles(
                 ds,
-                path.stem,
+                path,
                 False,
                 good_qc_flags,
                 min_levels,
@@ -109,7 +109,7 @@ def iter_en4_files(
 
 def _parse_profiles(
     ds,
-    stem: str,
+    path: Path,
     good_qc_only: bool,
     good_qc_flags: frozenset[int],
     min_levels: int,
@@ -175,10 +175,11 @@ def _parse_profiles(
 
         cycle = None if cycle_numbers[k] is None else int(round(cycle_numbers[k]))
         cycle_str = f"{cycle:04d}" if cycle is not None else f"{k:04d}"
-        profile_id = f"{stem}_{cycle_str}"
+        profile_id = f"{path.stem}_{cycle_str}"
 
         prof = ArgoProfile(
             profile_id=profile_id,
+            source_location=(str(path), k),
             pressure=p,
             temperature=t,
             salinity=s,
